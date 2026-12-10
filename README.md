@@ -8,6 +8,7 @@
   <a href="#install">Install</a> &ensp;·&ensp;
   <a href="#personas">Personas</a> &ensp;·&ensp;
   <a href="#a-week-with-skillscout">A week with it</a> &ensp;·&ensp;
+  <a href="#results">Results</a> &ensp;·&ensp;
   <a href="#how-it-works">How it works</a> &ensp;·&ensp;
   <a href="#what-gets-flagged">What gets flagged</a>
 </p>
@@ -29,29 +30,51 @@ claude plugin marketplace add akshit9162/skillscout && claude plugin install ski
 pipx install skillscout-cli
 ```
 
-AI tooling moves weekly. New skills, plugins and agent workflows land on GitHub every day, the ones you
-installed keep changing upstream, and last month's best practice is already stale. Nobody has time to
-watch hundreds of repos.
+**skillscout keeps your agent's skills current, for each kind of work you do.** Every week it scores a
+shared index of every public skill it can find against what you work on, tells you what is new and worth
+having, and shows what changed in the skills you already use.
 
-**skillscout keeps your agent current, for each kind of work you do.** Every week a shared index of every
-public skill it can find (32,895 from 1,211 repos at the last build) is rebuilt. skillscout scores it on your
-machine against what *you* work on, tells you what's new and worth having, and shows you exactly what
-changed in the skills you already use.
+## The problem
 
-You probably don't do one kind of work. Coding on Monday, a landing page on Tuesday, investor emails on
-Friday. So skillscout keeps **personas**: one per kind of work, each with its own search and its own Claude
-Code agent, loaded with the best skills for that work and kept up to date as better ones appear.
+- **AI tooling moves weekly.** New skills and plugins land on GitHub every day; the ones you installed change upstream.
+- **Nobody can watch hundreds of repos.** 32,895 skills from 1,211 repos at the last index build.
+- **You do more than one kind of work.** Coding on Monday, a landing page on Tuesday, investor emails on Friday.
+- **A skill runs with your permissions.** 198 of 6,726 hand-checked skills had at least one high-risk flag.
 
-Keeping up fast is only useful if it's safe. A skill is a set of instructions your agent follows
-**with your permissions**, so skillscout scans every file for dangerous patterns, installs nothing without
-your approval, pins each install to an exact commit, and re-scans every update before it can replace anything.
+## What it does
 
-In a hand-checked run on 27 Oct 2026 over **6,726 skills in 95 repos**, 198 had at least one high-risk flag,
-mostly `sudo` and `curl | sh` install steps, plus prompt-injection-style text and hidden Unicode.
-The [report](https://akshit9162.github.io/skillscout/report.html) reads every one of the scariest flags: they were defenders.
+<table>
+<tr>
+<td width="33%" valign="top">
 
-It's a zero-dependency Python CLI, and it also ships as a skill, so your agent can run the whole loop for you
-and still ask before every install.
+### Finds
+- Scores a **weekly signed index** on your machine; your keywords never leave it
+- **What's new** since your last run, ranked by relevance, momentum and freshness
+- **Diffs** of upstream changes to skills you use
+
+</td>
+<td width="33%" valign="top">
+
+### Organises
+- **Personas**: one per kind of work, in your words
+- Each gets its **own search and Claude Code agent**
+- **`persona use`** lists only that work's skills
+
+</td>
+<td width="33%" valign="top">
+
+### Keeps you safe
+- **Scans every file**; high-risk flags block install
+- **Nothing installs** without `approve`
+- **Pinned** to a commit and content hash; updates re-scanned
+- **skills.sh audits** shown beside its own flags
+
+</td>
+</tr>
+</table>
+
+It's a zero-dependency Python CLI, and it also ships as a skill, so your agent can run the whole loop for
+you and still ask before every install. Why it exists, at length: **[docs/why.md](docs/why.md)**.
 
 ## Personas
 
@@ -87,16 +110,7 @@ skillscout persona use --core           # no persona: only [switch] core and unc
 skillscout persona use --clear          # everything back as it was
 ```
 
-It writes `skillOverrides` and `enabledPlugins` in `~/.claude/settings.json`: nothing moves on disk.
-A persona claims the skills that fit its keywords, plus any you pin with `skills = [...]`, minus `exclude`.
-Plugins switch whole, so you pin them with `plugins = [...]` (`persona add` drafts them from the plugins
-whose skills fit). skillscout restores only what it changed, never overwrites an override you set, and a
-skill you approve later joins whichever personas it fits. A new session picks the switch up; in an open
-one, run `/reload-skills` and `/reload-plugins`.
-
-From then on, each weekly report has a section per persona, and `persona build` swaps in a better skill when
-one arrives (after you've read and approved it). `persona build` only ever rewrites the agent's `skills:` list:
-its prompt, tone, tools, model and memory are yours.
+How switching, claiming and agent builds work, and what history reads: **[docs/personas.md](docs/personas.md)**.
 
 The CLI works without the agent too:
 
@@ -106,10 +120,7 @@ skillscout persona list            # keywords, best installed skills, what's wor
 skillscout persona build --all     # write or update ~/.claude/agents/<name>.md
 ```
 
-**Your history stays on your machine.** `skillscout history` reads `~/.claude/projects` only when you run it,
-keeps only what you typed (no tool output, no pasted blocks, no links) and sends nothing anywhere. Grouping
-sessions into personas is left to you or the agent in your own session: counting words can't tell short chat
-messages apart reliably, and a wrong persona is worse than none.
+**Your history stays on your machine.** `skillscout history` reads `~/.claude/projects` only when you run it and sends nothing anywhere.
 
 ## A week with skillscout
 
@@ -160,25 +171,50 @@ skillscout reject <id>       # never recommend it; rank look-alikes lower (--und
 
 ## How it works
 
-The crawl is the same for everyone, so it runs once a week in this repo's [index workflow](.github/workflows/index.yml) and is published as `index.json.gz`. `skillscout discover` downloads that one file (seconds, no GitHub token, your keywords never leave your machine) and scores it locally. `show` and `approve` fetch the skill and scan it again on your machine, so nothing is installed on the index's word. `discover --local` runs the whole crawl yourself instead.
+- The crawl runs **once a week** in this repo's [index workflow](.github/workflows/index.yml) and is published as a signed `index.json.gz`.
+- `discover` downloads that one file and **scores it locally**: no token, no API calls.
+- `show` and `approve` fetch the skill and **scan it again on your machine**, so nothing installs on the index's word.
+- `discover --local` runs the whole crawl yourself.
 
-Each published index carries a signed [build attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations): proof that this repo's index workflow built that exact file. Check one with `gh attestation verify ~/.skillscout/index.json.gz --repo akshit9162/skillscout`, or set `verify = true` under `[index]` and `discover` checks every download and refuses one that fails.
+Every step, the scoring formula, attestation checks, skills.sh audits and rate limits:
+**[docs/how-it-works.md](docs/how-it-works.md)**.
 
-| Step | What happens |
+## Results
+
+```text
+$ python -m skillscout.evaluate
+nDCG@10 73.9  precision@10 80
+  2  0.933  huggingface/skills:trl-training
+  2  0.843  github/awesome-copilot:eval-driven-dev
+  2  0.833  foryourhealth111-pixel/Vibe-Skills:pufferlib
+  2  0.827  a5c-ai/babysitter:eval-harness
+  1  0.804  alirezarezvani/claude-skills:senior-prompt-engineer
+  0  0.804  elie222/inbox-zero:test-feature
+```
+
+| | |
 |---|---|
-| **Discover** (weekly job, or `--local`) | Runs your GitHub searches (topics like `claude-skills`, `agent-skills`) plus your trusted repos, then follows every repo linked from curated lists (your `lists`, plus any `awesome-*` repo it finds). Drops archived, stale (no push in a year), unpopular and huge repos. |
-| **Clone** | Sparse, shallow clones: only folders that contain a `SKILL.md`, minus media and archives, 16 repos at a time. Repos with no push since the last run aren't fetched again. Repo code is never run. |
-| **Scan** | Static checks on every file in the skill, reported with file and line ([below](#what-gets-flagged)). A skill whose folder (git tree hash) and the scanner's rules are both unchanged keeps its last result instead of being read again. |
-| **Audit** (weekly job) | Asks [skills.sh](https://skills.sh) for its Gen, Socket and Snyk audits of each skill and stores them in the index. Your machine never calls skills.sh ([below](#second-opinion-from-skillssh)). |
-| **Score** (your machine) | 65% relevance to your keywords (phrases match in order, singular or plural, not where the skill says it does *not* do something, and not on puffery like "best" or "powerful"; descriptions longer than the index average are scaled down, as in BM25), 20% momentum (stars gained per week, measured on your machine between runs, or averaged since the repo was created, so a new repo that is taking off can match an old one with thousands of stars), 15% freshness, plus a bonus for trusted repos. A repo that first appears this week gets a small boost. Skills like ones you installed move up a little; skills like ones you rejected move down more. The report spreads its top picks so near-copies of one idea don't fill it (`diversity` under `[scoring]`). |
-| **Conflicts** | Compared against your `~/.claude/skills` and plugin skills: same name, or a description close enough that both would fire on the same prompt. |
-| **Report** | What's new since your last run, recommended skills, and relevant ones that are blocked and why. |
-| **Approve** | You pick one. It's fetched and scanned again on your machine (that scan decides), then copied (symlinks dropped) and pinned in `~/.skillscout/skills.lock.json` with its commit and a content hash. |
-| **Update** | `skillscout updates` diffs each pinned skill against upstream and applies nothing. Taking an update re-runs the scan, builds the new copy beside the old one and swaps them; if any step fails, the old copy and its pin stay. `skillscout rollback <id>` puts back the version an update replaced. |
+| Index | 32,895 skills from 1,211 repos at the last build |
+| Ranking | nDCG@10 73.9, precision@10 80 on a hand-graded pool of 71 real skills (`tests/eval/pool.json`) |
+| Scanner, hand-checked | 6,726 skills in 95 repos on 27 Oct 2026: 198 with a high-risk flag, mostly `sudo` and `curl \| sh` ([report](https://akshit9162.github.io/skillscout/report.html)) |
+| Against skills.sh | 8 Nov 2026 index: audits for 21,509 skills; 399 had two or more severe ratings, 108 of those also high under skillscout's rules |
 
-## Measuring the ranking
+Where this is thin:
+- **One judge.** The 71 grades are mine; corrections are welcome.
+- **The scanner catches known patterns.** It can't prove a skill is safe, so read `show` before you approve.
+- **Relevance is keyword matching,** not semantic search. Tune the weights.
+- **The scanner is rules, deliberately.** A skill is text written to steer a model, so a model judging it can be steered by it.
+- **Every installed skill's description loads into every session.** `persona use` keeps only the active personas' skills listed; without it, keep the total to a few dozen.
+- **A persona's `skills:` load in full when its agent starts.** `max_skills` (default 5) keeps that small.
+- **The scanner and skills.sh disagree often.** One outside auditor alone is a note, not a block.
 
-Ranking changes are measured against a hand-graded pool of 71 real skills (`tests/eval/pool.json`, `python -m skillscout.evaluate`). The grades are one judge's, so corrections are welcome.
+### Tested on
+
+| | |
+|---|---|
+| CI | Ubuntu, macOS and Windows × Python 3.11 and 3.13 |
+| Local | macOS 26.5, Python 3.14, Claude Code 2.1 |
+| Dependencies | none (standard library only) |
 
 ## What gets flagged
 
@@ -189,17 +225,6 @@ Ranking changes are measured against a hand-graded pool of 71 real skills (`test
 | **Low** | Other bundled scripts · no licence |
 
 High-risk skills need `--accept-risk`, which the bundled skill tells the agent never to pass on its own.
-
-### Second opinion from skills.sh
-
-[skills.sh](https://skills.sh) runs three outside audits (Gen, Socket and Snyk) and shows them before
-`npx skills add`. skillscout's weekly job fetches the same audits and puts them in the signed index, so the
-report and `show` list them next to skillscout's own flags, and your machine makes no extra calls.
-
-A skill that two or more auditors rate high or critical is blocked like a high-risk flag (`--accept-risk`
-to override). One auditor alone is shown as a note: they disagree often. On the 8 Nov 2026 index, skills.sh
-had audits for 21,509 of 32,895 skills; 399 had two or more severe ratings, and only 108 of those were also
-high under skillscout's rules. The two catch different things, which is the point of having both.
 
 ## Safety rails
 
@@ -231,17 +256,6 @@ high under skillscout's rules. The two catch different things, which is the poin
 | `skillscout persona start <name>...` | `persona use`, then start Claude Code |
 | `skillscout --version` | The installed version |
 | `skillscout schedule` | Set up weekly discovery: launchd on macOS, a systemd timer on Linux (cron line without systemd), a `schtasks` command on Windows. It prints the one command that turns it on |
-
-With the index, `discover` makes no GitHub API calls at all. If your network resets GitHub release downloads, it fetches the same signed file from a mirror (raw.githubusercontent.com, then jsDelivr). For `--local` and `index`, set `GITHUB_TOKEN`, or just be logged in with the GitHub CLI (`gh auth login`), for higher API rate limits (5,000 requests an hour instead of 60). Following lists costs one lookup per linked repo: up to 1,500 a run with a token, 40 without; links not yet checked go first, so later runs reach the rest. A token is optional: without it, a rate limit means waiting rather than failing. A weekly run with few upstream changes takes about 25 seconds; the first run takes a few minutes. Scheduled jobs don't see your shell's environment, so add the token to the job if you want it there.
-
-## Limits
-
-- The scanner catches known patterns. It can't prove a skill is safe, so read `show` before you approve.
-- Relevance is keyword matching against your profile, not semantic search. Tune the weights.
-- The scanner is pattern rules, deliberately: a skill is text written to steer a model, so a model judging it can be steered by it. The rules make you read; they don't decide.
-- Every installed skill's description loads into every agent session. `persona use` keeps only the active
-  personas' skills listed; without it, keep the total to a few dozen.
-- A persona's `skills:` load in full when its agent starts. `max_skills` (default 5) keeps that small.
 
 ## Development
 
