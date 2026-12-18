@@ -1,8 +1,8 @@
 """A/B an agent setup on its own past work, using Tidegate's replays.
 
 `skillscout bench DIR --agent fix --set steward.json:tidyPass=false` copies the project, changes one
-setting, deploys the copy as a version that does not go live, and reruns the agent's last N real inputs
-on it and on the live version. Then it compares the two on what Tidegate already measures (ok rate,
+setting, deploys it and an unchanged copy as versions that do not go live, and reruns the agent's last N real inputs
+and on an unchanged copy. Then it compares the two on what Tidegate already measures (ok rate,
 each eval's pass rate, tokens, time) and says which did better, or that N is too small to tell.
 """
 from __future__ import annotations
@@ -94,34 +94,38 @@ def _tidegate(args: list[str], cwd: Path) -> str:
     return r.stdout
 
 
-def run(src: Path, project: str, agent: str, sets: list[str], last: int = 10, api: str = API, wait_min: int = 120) -> dict:
-    parsed = [parse_set(s) for s in sets]
-    live = _scorecard(project, agent, api)["production"]
+def _deploy(src: Path, project: str, agent: str, sets: list, last: int) -> str:
+    """Deploy src (with sets applied) as a version that does not go live, replaying `last` inputs on it."""
     with tempfile.TemporaryDirectory(prefix="bench-") as tmp:
-        variant(src, parsed, Path(tmp))
+        variant(src, sets, Path(tmp))
         out = _tidegate(["deploy", tmp, "--name", project, "--no-promote", "--replay", f"{agent}:{last}"], Path(tmp))
     m = re.search(r"This version: https?://[\w-]+--(\w+)\.", out) or re.search(r"Replaying \w+'s last \d+ inputs on (\w+)", out)
     if not m:
         raise SystemExit(f"could not read the new version from:\n{out[-800:]}")
-    version = m.group(1)
-    _tidegate(["replay", agent, live, "--last", str(last), "--name", project], src)
+    return m.group(1)
+
+
+def run(src: Path, project: str, agent: str, sets: list[str], last: int = 10, api: str = API, wait_min: int = 120) -> dict:
+    # Both sides come from the same folder, so the one setting is the only difference (the live version
+    # may be older code).
+    a_ver = _deploy(src, project, agent, [], last)
+    b_ver = _deploy(src, project, agent, [parse_set(s) for s in sets], last)
     deadline = time.time() + wait_min * 60
     while True:  # replays run in Tidegate's queue; wait for both sides to finish
         rows = {(r["version"], r["kind"]): r for r in _scorecard(project, agent, api)["scorecard"]}
-        a, b = rows.get((live, "replay")), rows.get((version, "replay"))
+        a, b = rows.get((a_ver, "replay")), rows.get((b_ver, "replay"))
         if a and b and a["runs"] >= last and b["runs"] >= last:
             break
         if time.time() > deadline:
-            raise SystemExit(f"replays not finished after {wait_min} min (live {a and a['runs']}, variant {b and b['runs']} of {last})")
+            raise SystemExit(f"replays not finished after {wait_min} min (A {a and a['runs']}, B {b and b['runs']} of {last})")
         time.sleep(30)
-    result = compare(a, b)
-    return {"a": live, "b": version, "change": sets, "runs": last, **result}
+    return {"a": a_ver, "b": b_ver, "change": sets, "runs": last, **compare(a, b)}
 
 
 def render(r: dict) -> str:
-    lines = [f"A = live {r['a']}   B = {r['b']} ({', '.join(r['change'])})   {r['runs']} replayed inputs each", ""]
+    lines = [f"A = {r['a']} (as is)   B = {r['b']} ({', '.join(r['change'])})   {r['runs']} replayed inputs each", ""]
     for name, (va, vb, w) in r["metrics"].items():
         lines.append(f"  {name:<16} A {va!s:<8} B {vb!s:<8} {'better: ' + w.upper() if w != 'tie' else 'tie'}")
     v = r["verdict"]
-    lines += ["", f"Verdict: {'B (the change) is better' if v == 'b' else 'A (live) is better' if v == 'a' else v}"]
+    lines += ["", f"Verdict: {'B (the change) is better' if v == 'b' else 'A (as is) is better' if v == 'a' else v}"]
     return "\n".join(lines)
