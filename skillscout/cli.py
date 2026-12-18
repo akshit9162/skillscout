@@ -1,13 +1,14 @@
 """skillscout command line."""
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
 from importlib import metadata
 from pathlib import Path
 
-from . import __doc__ as ABOUT, audits, core, github, history, index, install, persona, schedule, switch
+from . import __doc__ as ABOUT, audits, bench, core, github, history, index, install, persona, schedule, switch
 from .score import PUSHY, collisions
 from .skill import skill_files
 from .store import toml_str, write_toml
@@ -70,6 +71,13 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("schedule", help="set up weekly discovery for this OS (you turn it on)")
     co = sub.add_parser("collisions", help="skills you have that fight each other: same name, overlapping triggers, generic names")
     co.add_argument("--top", type=int, default=25, help="how many overlapping pairs to show (default 25)")
+    be = sub.add_parser("bench", help="A/B one setting of a Tidegate agent on its own past inputs, and say which did better")
+    be.add_argument("dir", nargs="?", default=".", help="the agent's project folder (default: here)")
+    be.add_argument("--name", required=True, help="Tidegate project name")
+    be.add_argument("--agent", required=True, help="which agent to replay")
+    be.add_argument("--set", action="append", required=True, metavar="FILE:KEY=VALUE", help="the change to test, e.g. steward.json:tidyPass=false")
+    be.add_argument("--last", type=int, default=10, help="replay this many recent real inputs on each side (default 10)")
+    be.add_argument("--json", action="store_true", help="print the result as JSON")
     hi = sub.add_parser("history", help="summarise your recent Claude Code sessions, read locally, to draft personas from")
     hi.add_argument("--days", type=int, default=60, help="how far back to read (default 60)")
     pe = sub.add_parser("persona", help="kinds of work, each with its own keywords and an agent kept current")
@@ -193,6 +201,9 @@ def main(argv: list[str] | None = None) -> None:
         print(f"(read from ~/.claude/projects on this machine, last {a.days} days; nothing is sent anywhere)")
     elif a.cmd == "persona":
         run_persona(a, profile, paths, cands)
+    elif a.cmd == "bench":
+        r = bench.run(Path(a.dir).resolve(), a.name, a.agent, a.set, a.last)
+        print(json.dumps(r, indent=2) if a.json else bench.render(r))
     elif a.cmd == "collisions":
         report_collisions(core.installed_skills(paths), profile["scoring"]["overlap_at"], a.top)
     elif a.cmd == "schedule":

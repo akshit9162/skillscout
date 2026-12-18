@@ -248,6 +248,7 @@ High-risk skills need `--accept-risk`, which the bundled skill tells the agent n
 | `skillscout installed` · `skillscout remove <id> [--force]` · `skillscout rollback <id>` | Pinned skills · uninstall (`--force` if you edited it) · undo the last update |
 | `skillscout updates` | Diff pinned skills against upstream; symlinks are named, never read |
 | `skillscout collisions [--top N]` | Skills you already have that fight each other: one name in two places, descriptions that trigger on the same prompts, generic names like `review`, and descriptions that order the agent to use them |
+| `skillscout bench DIR --name P --agent A --set FILE:KEY=VALUE` | A/B one setting of an agent you run on [Tidegate](https://github.com/akshit9162/tidegate): deploys a copy with the change (not live), reruns the agent's last 10 real inputs on it and on the live version, and compares ok rate, each eval's pass rate, tokens and time. A rate counts as different only when it is 2+ runs apart; below that it says tie. |
 | `skillscout init [--about "..."]` | Write the profile; `--about` drafts your keywords from one line |
 | `skillscout history [--days N]` | A local digest of your recent Claude Code sessions, to draft personas from |
 | `skillscout persona add <name> --about "..." [--keywords "a=3,b=2"] [--agent NAME]` | Add a persona; keywords drafted from the line unless given; `--agent` names its agent file if not the persona's name |
