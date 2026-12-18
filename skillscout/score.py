@@ -170,3 +170,30 @@ def conflicts(name: str, description: str, installed: dict[str, str], overlap_at
         if (s := similarity(mine, theirs)) >= overlap_at:
             out.append(f"overlaps `{other}` ({s:.0%} similar)")
     return out
+
+
+GENERIC = {"plan", "planning", "review", "code-review", "debug", "test", "testing", "deploy", "design", "spec",
+           "ship", "verify", "qa", "docs", "refactor", "audit", "research", "write", "build", "fix"}
+
+
+def collisions(installed: dict[str, str], overlap_at: float) -> dict[str, list]:
+    """What makes a skill set fire the wrong skill: one short name in two places, two descriptions that trigger on
+    the same prompts, names too generic to tell whose skill ran, and descriptions that order the agent to use them.
+    `installed` is name -> description as Claude Code names them (`<plugin>:<skill>` for plugin skills)."""
+    by_short: dict[str, list[str]] = {}
+    for name in installed:
+        by_short.setdefault(name.split(":")[-1].lower(), []).append(name)
+    toks = {n: tokens(d) for n, d in installed.items()}
+    names = sorted(installed)
+    pairs = []
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            if (s := similarity(toks[a], toks[b])) >= overlap_at:
+                pairs.append((s, a, b))
+    return {
+        "same_name": sorted(sorted(v) for v in by_short.values() if len(v) > 1),
+        "overlap": sorted(pairs, reverse=True),
+        "generic": sorted(n for n in names if n.split(":")[-1].lower() in GENERIC),
+        "pushy": sorted(n for n in names if PUSHY.search(installed[n])),
+        "description_chars": sum(len(d) for d in installed.values()),
+    }

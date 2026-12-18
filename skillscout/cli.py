@@ -8,7 +8,7 @@ from importlib import metadata
 from pathlib import Path
 
 from . import __doc__ as ABOUT, audits, core, github, history, index, install, persona, schedule, switch
-from .score import PUSHY
+from .score import PUSHY, collisions
 from .skill import skill_files
 from .store import toml_str, write_toml
 
@@ -68,6 +68,8 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("installed", help="show pinned skills")
     sub.add_parser("updates", help="diff pinned skills against upstream; applies nothing")
     sub.add_parser("schedule", help="set up weekly discovery for this OS (you turn it on)")
+    co = sub.add_parser("collisions", help="skills you have that fight each other: same name, overlapping triggers, generic names")
+    co.add_argument("--top", type=int, default=25, help="how many overlapping pairs to show (default 25)")
     hi = sub.add_parser("history", help="summarise your recent Claude Code sessions, read locally, to draft personas from")
     hi.add_argument("--days", type=int, default=60, help="how far back to read (default 60)")
     pe = sub.add_parser("persona", help="kinds of work, each with its own keywords and an agent kept current")
@@ -191,10 +193,29 @@ def main(argv: list[str] | None = None) -> None:
         print(f"(read from ~/.claude/projects on this machine, last {a.days} days; nothing is sent anywhere)")
     elif a.cmd == "persona":
         run_persona(a, profile, paths, cands)
+    elif a.cmd == "collisions":
+        report_collisions(core.installed_skills(paths), profile["scoring"]["overlap_at"], a.top)
     elif a.cmd == "schedule":
         files, message = schedule.here(paths.state)
         schedule.write(files)
         print(message)
+
+
+def report_collisions(installed: dict[str, str], overlap_at: float, top: int) -> None:
+    c = collisions(installed, overlap_at)
+    print(f"{len(installed)} skills visible to Claude Code; their descriptions add up to ~{c['description_chars'] // 4:,} "
+          f"tokens if all are listed to the agent")
+    print(f"\nsame name in more than one place ({len(c['same_name'])}): you can't tell which one runs")
+    for group in c["same_name"]:
+        print("  " + "  =  ".join(group))
+    print(f"\noverlapping triggers ({len(c['overlap'])} pairs at >= {overlap_at:.0%} similar), top {min(top, len(c['overlap']))}:")
+    for s, x, y in c["overlap"][:top]:
+        print(f"  {s:4.0%}  {x}  <->  {y}")
+    print(f"\ngeneric names ({len(c['generic'])}): rename or hide all but one")
+    print("  " + ", ".join(c["generic"]) if c["generic"] else "  none")
+    print(f"\ndescriptions that order the agent to use them ({len(c['pushy'])}): they fire on prompts they weren't written for")
+    print("  " + ", ".join(c["pushy"]) if c["pushy"] else "  none")
+    print("\nfix: `skillscout persona use <names>` hides what a task doesn't need; `skillscout remove <id>` uninstalls")
 
 
 def init(about: str | None, paths: core.Paths) -> None:
