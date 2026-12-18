@@ -247,6 +247,7 @@ High-risk skills need `--accept-risk`, which the bundled skill tells the agent n
 | `skillscout reject <id> [--undo]` | Never recommend this skill again, and push skills like it down the next ranking. Kept in `~/.skillscout/rejected.json` |
 | `skillscout installed` · `skillscout remove <id> [--force]` · `skillscout rollback <id>` | Pinned skills · uninstall (`--force` if you edited it) · undo the last update |
 | `skillscout updates` | Diff pinned skills against upstream; symlinks are named, never read |
+| `skillscout collisions [--top N]` | Skills you already have that fight each other: one name in two places, descriptions that trigger on the same prompts, generic names like `review`, and descriptions that order the agent to use them |
 | `skillscout init [--about "..."]` | Write the profile; `--about` drafts your keywords from one line |
 | `skillscout history [--days N]` | A local digest of your recent Claude Code sessions, to draft personas from |
 | `skillscout persona add <name> --about "..." [--keywords "a=3,b=2"] [--agent NAME]` | Add a persona; keywords drafted from the line unless given; `--agent` names its agent file if not the persona's name |
