@@ -75,7 +75,9 @@ def parser() -> argparse.ArgumentParser:
     be.add_argument("dir", nargs="?", default=".", help="the agent's project folder (default: here)")
     be.add_argument("--name", required=True, help="Tidegate project name")
     be.add_argument("--agent", required=True, help="which agent to replay")
-    be.add_argument("--set", action="append", required=True, metavar="FILE:KEY=VALUE", help="the change to test, e.g. steward.json:tidyPass=false")
+    be.add_argument("--set", action="append", default=[], metavar="FILE:KEY=VALUE", help="one change to test, e.g. steward.json:tidyPass=false (repeat to change several things in one variant)")
+    be.add_argument("--variant", action="append", default=[], metavar="FILE:KEY=VALUE[,...]", help="a whole variant; repeat for several, e.g. --variant steward.json:model=sonnet --variant steward.json:model=opus")
+    be.add_argument("--rubric", metavar="NAME=WEIGHT,...", help="how to rank, e.g. tests_pass=3,guard_ok=2,median_tokens=-1 (default: ok rate and every eval, equally)")
     be.add_argument("--last", type=int, default=10, help="replay this many recent real inputs on each side (default 10)")
     be.add_argument("--json", action="store_true", help="print the result as JSON")
     hi = sub.add_parser("history", help="summarise your recent Claude Code sessions, read locally, to draft personas from")
@@ -202,7 +204,10 @@ def main(argv: list[str] | None = None) -> None:
     elif a.cmd == "persona":
         run_persona(a, profile, paths, cands)
     elif a.cmd == "bench":
-        r = bench.run(Path(a.dir).resolve(), a.name, a.agent, a.set, a.last)
+        variants = ([a.set] if a.set else []) + [v.split(",") for v in a.variant]
+        if not variants:
+            raise SystemExit("bench needs --set or --variant")
+        r = bench.run(Path(a.dir).resolve(), a.name, a.agent, variants, a.last, a.rubric)
         print(json.dumps(r, indent=2) if a.json else bench.render(r))
     elif a.cmd == "collisions":
         report_collisions(core.installed_skills(paths), profile["scoring"]["overlap_at"], a.top)

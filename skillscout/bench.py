@@ -105,27 +105,69 @@ def _deploy(src: Path, project: str, agent: str, sets: list, last: int) -> str:
     return m.group(1)
 
 
-def run(src: Path, project: str, agent: str, sets: list[str], last: int = 10, api: str = API, wait_min: int = 120) -> dict:
-    # Both sides come from the same folder, so the one setting is the only difference (the live version
-    # may be older code).
-    a_ver = _deploy(src, project, agent, [], last)
-    b_ver = _deploy(src, project, agent, [parse_set(s) for s in sets], last)
+def parse_rubric(spec: str | None) -> dict[str, float]:
+    """'tests_pass=3,guard_ok=2,median_tokens=-1' -> weights. Rates count as given (0..1); cost metrics
+    (median_tokens, median_seconds) count relative to the baseline, so -1 means 'twice the cost costs 1'."""
+    if not spec:
+        return {}
+    out = {}
+    for part in spec.split(","):
+        k, _, v = part.partition("=")
+        try:
+            out[k.strip()] = float(v)
+        except ValueError:
+            raise SystemExit(f"--rubric wants NAME=WEIGHT,..., got {part!r}")
+    return out
+
+
+def score(row: dict, base: dict, rubric: dict[str, float]) -> float | None:
+    """A version's rubric score. With no rubric: ok rate plus every eval's pass rate, equally. Pure."""
+    def value(name):
+        if name in ("median_tokens", "median_seconds"):
+            return row[name] / base[name] - 1 if row.get(name) and base.get(name) else None
+        if name == "ok_rate":
+            return row.get("ok_rate")
+        return (row.get("evals", {}).get(name) or {}).get("pass_rate")
+    weights = rubric or {"ok_rate": 1, **{k: 1 for k in row.get("evals", {})}}
+    parts = [(w, value(k)) for k, w in weights.items()]
+    parts = [(w, v) for w, v in parts if v is not None]
+    return round(sum(w * v for w, v in parts) / sum(abs(w) for w, _ in parts), 3) if parts else None
+
+
+def run(src: Path, project: str, agent: str, variants: list[list[str]], last: int = 10, rubric: str | None = None, api: str = API, wait_min: int = 120) -> dict:
+    """Deploy an unchanged copy and one copy per variant (each a list of FILE:KEY=VALUE), replay the same
+    inputs on all, then compare each variant with the unchanged copy and rank all by the rubric. Every
+    side comes from the same folder, so the settings are the only difference (live may be older code)."""
+    weights = parse_rubric(rubric)
+    base_ver = _deploy(src, project, agent, [], last)
+    vers = [_deploy(src, project, agent, [parse_set(s) for s in v], last) for v in variants]
     deadline = time.time() + wait_min * 60
-    while True:  # replays run in Tidegate's queue; wait for both sides to finish
+    while True:  # replays run in Tidegate's queue; wait for every side to finish
         rows = {(r["version"], r["kind"]): r for r in _scorecard(project, agent, api)["scorecard"]}
-        a, b = rows.get((a_ver, "replay")), rows.get((b_ver, "replay"))
-        if a and b and a["runs"] >= last and b["runs"] >= last:
+        got = [rows.get((v, "replay")) for v in [base_ver, *vers]]
+        if all(g and g["runs"] >= last for g in got):
             break
         if time.time() > deadline:
-            raise SystemExit(f"replays not finished after {wait_min} min (A {a and a['runs']}, B {b and b['runs']} of {last})")
+            raise SystemExit(f"replays not finished after {wait_min} min ({[g and g['runs'] for g in got]} of {last})")
         time.sleep(30)
-    return {"a": a_ver, "b": b_ver, "change": sets, "runs": last, **compare(a, b)}
+    base, rest = got[0], got[1:]
+    sides = [{"version": base_ver, "change": [], "score": score(base, base, weights)}]
+    for v, change, row in zip(vers, variants, rest):
+        sides.append({"version": v, "change": change, "score": score(row, base, weights), **compare(base, row)})
+    ranked = sorted(sides, key=lambda x: -(x["score"] if x["score"] is not None else -9))
+    return {"runs": last, "rubric": weights or "equal weights", "baseline": base_ver, "ranked": ranked}
 
 
 def render(r: dict) -> str:
-    lines = [f"A = {r['a']} (as is)   B = {r['b']} ({', '.join(r['change'])})   {r['runs']} replayed inputs each", ""]
-    for name, (va, vb, w) in r["metrics"].items():
-        lines.append(f"  {name:<16} A {va!s:<8} B {vb!s:<8} {'better: ' + w.upper() if w != 'tie' else 'tie'}")
-    v = r["verdict"]
-    lines += ["", f"Verdict: {'B (the change) is better' if v == 'b' else 'A (as is) is better' if v == 'a' else v}"]
+    lines = [f"{r['runs']} replayed inputs on each side; rubric: {r['rubric']}", ""]
+    for i, x in enumerate(r["ranked"], 1):
+        what = ", ".join(x["change"]) or "unchanged"
+        lines.append(f"{i}. {x['version']}  score {x['score']}  ({what})")
+        for name, (va, vb, w) in x.get("metrics", {}).items():
+            if w != "tie":
+                lines.append(f"     {name:<16} unchanged {va!s:<8} this {vb!s:<8} {'better' if w == 'b' else 'worse'}")
+        if x["change"]:
+            lines.append(f"     vs unchanged: {'better' if x['verdict'] == 'b' else 'worse' if x['verdict'] == 'a' else x['verdict']}")
+    best = r["ranked"][0]
+    lines += ["", f"Best: {', '.join(best['change']) or 'the unchanged setup'}" + (" (but no metric moved more than noise)" if best["change"] and best.get("verdict", "").startswith("tie") else "")]
     return "\n".join(lines)

@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from skillscout.bench import compare, parse_set, render, variant
+from skillscout.bench import compare, parse_rubric, parse_set, render, score, variant
 
 
 def row(runs, ok, **evals):
@@ -26,7 +26,30 @@ def test_compare_calls_small_gaps_a_tie_and_real_gaps_a_win():
     assert r["metrics"]["tests_pass"][2] == "b"         # 5 vs 8 runs: real
     assert r["metrics"]["guard_ok"][2] == "tie"
     assert r["verdict"] == "b"
-    assert "B (the change) is better" in render({"a": "v1", "b": "v2", "change": ["f:k=1"], "runs": 10, **r})
+
+
+def test_rubric_ranks_variants_and_charges_for_cost():
+    base = row(10, 0.9, tests_pass=(10, 0.5))
+    cheap = {**row(10, 0.9, tests_pass=(10, 0.6)), "median_tokens": 500}
+    pricey = {**row(10, 0.9, tests_pass=(10, 0.7)), "median_tokens": 3000}
+    rub = parse_rubric("tests_pass=3,median_tokens=-1")
+    assert rub == {"tests_pass": 3.0, "median_tokens": -1.0}
+    s_base, s_cheap, s_pricey = (score(x, base, rub) for x in (base, cheap, pricey))
+    assert s_cheap > s_base and s_cheap > s_pricey      # pricey is 3x the tokens for +0.1
+    assert score(base, base, {}) == 0.7                  # equal weights: (0.9 + 0.5) / 2
+    with pytest.raises(SystemExit):
+        parse_rubric("tests_pass=lots")
+
+
+def test_render_ranks_and_names_the_best():
+    r = {"runs": 10, "rubric": "equal weights", "baseline": "v0", "ranked": [
+        {"version": "v2", "change": ["s.json:model=opus"], "score": 0.9, **compare(row(10, 0.5), row(10, 0.9))},
+        {"version": "v0", "change": [], "score": 0.5},
+    ]}
+    out = render(r)
+    assert out.splitlines()[2].startswith("1. v2  score 0.9  (s.json:model=opus)")
+    assert "ok_rate" in out and "better" in out
+    assert out.endswith("Best: s.json:model=opus")
 
 
 def test_compare_with_nothing_apart_says_so():
